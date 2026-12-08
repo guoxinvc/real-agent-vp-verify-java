@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 内层 VC 验证,使用写死的 issuer 公钥(由 {@link VpVerifier} 递归调用)。
+ * 内层 VC 验证,issuer 公钥由 {@link VpVerifier} 传入(递归调用)。
  */
 final class VcVerifier {
 
@@ -81,7 +81,7 @@ final class VcVerifier {
                     "credentialSubject must be a JSON object");
         }
 
-        // VC 签发方公钥写死;header.kid 不参与派发,仅做存在性校验
+        // VC 签发方公钥由调用方传入;header.kid 不参与派发,仅做存在性校验
         Support.verifySignature(issuerPublicKey, jwt[0] + "." + jwt[1], jwt[2], "vc.signature");
 
         // 校验 disclosure 摘要 + 解码合并

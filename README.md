@@ -1,16 +1,16 @@
-# Real-Agent VP 验证 SDK(Java)
+# Real-Agent VP 验证 SDK（Java）
 
-**VP (Verifiable Presentation) 验证** Java SDK。
+供验证方校验出示方提交的 Real-Agent VP：确认 holder 签名有效、内层 VC 由国信签发、凭证在有效期内且归属于出示方。
 
-## 构建与安装
+## 安装
 
-本 SDK 未发布到远程仓库,使用方需先在本地安装:
+本 SDK 未发布到远程仓库，使用方需先在本地安装：
 
 ```bash
 mvn -f real-agent-vp-verify-java/pom.xml clean install
 ```
 
-然后在业务项目的 `pom.xml` 中引入:
+然后在业务项目的 `pom.xml` 中引入：
 
 ```xml
 <dependency>
@@ -23,29 +23,18 @@ mvn -f real-agent-vp-verify-java/pom.xml clean install
 ## 环境要求
 
 - JDK 17+
-- 运行依赖:`jackson-databind` 2.17.2、`bcprov-jdk18on` 1.78
-
-## 功能范围
-
-- VP 的 holder 公钥直接取自 JWT header 的 `kid`(kid 本身是未压缩 SM2 公钥 hex)
-- 内层 VC 使用内置 issuer 公钥验签
-- 可选校验 `nonce` / `aud`
-- 可选校验 VP 的 `iat`/`exp`、VC 的 `validFrom`/`validUntil`
-- 交叉校验:VP 的 `iat`/`exp` 必须落在 VC 的 `[validFrom, validUntil]` 内
-- holder 绑定:`VP.holder == VC.credentialSubject.id`
-- 失败抛 `VerifyException`,按 `VerifyReason` 枚举分类
-
-不支持 DID Document 解析,`holder` / `issuer` 仅作为不透明字符串处理。
-`VpVerifier` 无状态,可并发调用。
+- 运行依赖：`jackson-databind` 2.17.2、`bcprov-jdk18on` 1.78
 
 ## 签名验证模型
 
-没有 resolver:
+- **VP 签名**：用 VP JWT header 的 `kid` 验签；该 `kid` 必须本身就是 holder 的未压缩 SM2 公钥 hex。
+- **VC 签名**：用调用方传入的 `issuerPublicKey` 验签，必须与国信发证方当前配置一致；VC 的 `header.kid` 只做非空校验，不参与取公钥。
 
-- **VP 签名**:holder 公钥取自 VP JWT header 的 `kid`,该 `kid` 必须本身就是未压缩 SM2 公钥 hex。
-- **内层 VC 签名**:使用**编译期写死**的 issuer 公钥,不可配置,只认该 issuer。
-- **VC disclosure 位置**:内层 VC 的 disclosure digest 需出现在 VC JWT payload 的**顶层 `_sd`** 中。
-- `kid` / `holder` / `issuer` 都不是 DID 解析入口,使用方如需要 DID 归属校验,请在拿到结果后自行处理。
+国信发证方 issuer 公钥（未压缩 SM2，130 字符 hex，`04` 前缀；也接受 128 字符裸 X||Y）：
+
+```
+04898ffef8ac755f351b1d923a83dd910cf4f54b913e56e6dcf39c320c11adc936c097d7bcac66e79c565718823d43fd9db7ffcababf02d17d75aab2ac30465ab6
+```
 
 ## 验证 VP
 
@@ -59,24 +48,22 @@ import java.time.Instant;
 
 VPVerifyResult res = VpVerifier.verify(
         vpSdJwt,                             // 待验证的 VP 原文
+        issuerPublicKey,                     // 必填:国信发证方当前配置的 issuer 公钥 hex(见上)
         Option.nonce(expectedNonce),         // 空字符串/null 则跳过
         Option.aud(expectedAud),             // 空字符串/null 则跳过
         Option.validityAt(Instant.now())     // 不传则跳过所有时间校验
 );
-
-// res.getHolder() / res.getInnerVC().getCredentialSubject() / res.getNonce() / ...
 ```
 
-成功返回 `VPVerifyResult`,包含 holder、nonce、aud、iat/exp、所有 disclosures,以及递归验证后的
-`InnerVC`(issuer、validFrom/validUntil、subject 等)。
+成功时返回 `VPVerifyResult`，包含 holder、nonce、aud、iat/exp、所有 disclosures，以及递归验证后的 `InnerVC`（含 issuer、validFrom/validUntil、subject 等）。
 
 ## 错误处理
 
-失败统一抛 `VerifyException`,按 `getReason()` 分支:
+失败统一抛 `VerifyException`，按 `getReason()` 分支：
 
 ```java
 try {
-    VpVerifier.verify(vpSdJwt, Option.nonce(nonce));
+    VpVerifier.verify(vpSdJwt, issuerPublicKey, Option.nonce(nonce));
 } catch (VerifyException e) {
     switch (e.getReason()) {
         case SIG_INVALID -> log.warn("签名失败: {}", e.getMessage());

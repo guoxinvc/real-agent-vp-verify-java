@@ -38,7 +38,7 @@ class VpVerifierTest {
         String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
                 holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
 
-        VPVerifyResult res = VpVerifier.verifyWithIssuerKey(vp, issuerPublicKey,
+        VPVerifyResult res = VpVerifier.verify(vp, issuerPublicKey,
                 Option.nonce("n1"), Option.aud("verifier"), Option.validityAt(NOW));
 
         assertAll(
@@ -64,7 +64,7 @@ class VpVerifierTest {
         String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
                 holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
 
-        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verifyWithIssuerKey(
+        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verify(
                 vp, issuerPublicKey, Option.nonce("wrong")));
         assertEquals(VerifyReason.NONCE_MISMATCH, ex.getReason());
         assertEquals("vp.payload", ex.getStage());
@@ -76,7 +76,7 @@ class VpVerifierTest {
         String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
                 holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
 
-        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verifyWithIssuerKey(
+        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verify(
                 vp, issuerPublicKey, Option.aud("someone-else")));
         assertEquals(VerifyReason.AUD_MISMATCH, ex.getReason());
     }
@@ -90,7 +90,7 @@ class VpVerifierTest {
                 holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
 
         VerifyException ex = assertThrows(VerifyException.class,
-                () -> VpVerifier.verifyWithIssuerKey(vp, issuerPublicKey));
+                () -> VpVerifier.verify(vp, issuerPublicKey));
         assertEquals(VerifyReason.SIG_INVALID, ex.getReason());
         assertEquals("vp.signature", ex.getStage());
     }
@@ -102,7 +102,7 @@ class VpVerifierTest {
                 holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
 
         VerifyException ex = assertThrows(VerifyException.class,
-                () -> VpVerifier.verifyWithIssuerKey(vp, issuerPublicKey));
+                () -> VpVerifier.verify(vp, issuerPublicKey));
         assertEquals(VerifyReason.HOLDER_MISMATCH, ex.getReason());
         assertEquals("vp.cross-check", ex.getStage());
     }
@@ -114,7 +114,7 @@ class VpVerifierTest {
                 holderPublicKey, holderPrivateKey, holderPublicKey,
                 "n1", "verifier", VP_IAT, VP_EXP);
 
-        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verifyWithIssuerKey(
+        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verify(
                 vp, issuerPublicKey, Option.validityAt(Instant.parse("2026-10-01T00:00:00Z"))));
         assertEquals(VerifyReason.VALIDITY_OUT_OF_RANGE, ex.getReason());
         assertEquals("vc.validity", ex.getStage());
@@ -126,7 +126,7 @@ class VpVerifierTest {
         String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
                 holderPublicKey, "n1", "verifier", VP_IAT, lateExp);
 
-        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verifyWithIssuerKey(
+        VerifyException ex = assertThrows(VerifyException.class, () -> VpVerifier.verify(
                 vp, issuerPublicKey, Option.validityAt(NOW)));
         assertEquals(VerifyReason.VALIDITY_WINDOW_CONFLICT, ex.getReason());
         assertEquals("vp.cross-check", ex.getStage());
@@ -136,27 +136,25 @@ class VpVerifierTest {
     @Test
     void malformedVpFails() {
         VerifyException ex = assertThrows(VerifyException.class,
-                () -> VpVerifier.verifyWithIssuerKey("not-a-jwt", issuerPublicKey));
+                () -> VpVerifier.verify("not-a-jwt", issuerPublicKey));
         assertEquals(VerifyReason.MALFORMED_JWT, ex.getReason());
     }
 
     @Test
-    void builtInIssuerKeyIsConfigured() {
-        assertEquals("04898ffef8ac755f351b1d923a83dd910cf4f54b913e56e6dcf39c320c11adc936"
-                        + "c097d7bcac66e79c565718823d43fd9db7ffcababf02d17d75aab2ac30465ab6",
-                VpVerifier.ISSUER_PUBLIC_KEY);
+    void missingIssuerKeyFails() {
+        VerifyException ex = assertThrows(VerifyException.class,
+                () -> VpVerifier.verify("not-a-jwt", (String) null));
+        assertEquals(VerifyReason.INVALID_ARGUMENT, ex.getReason());
+        assertEquals("vp.verify", ex.getStage());
+        assertEquals("issuerPublicKey", ex.getField());
     }
 
     @Test
-    void defaultVerifyUsesBuiltInIssuerKey() throws Exception {
-        // 测试用 issuer 是随机密钥,内置公钥与其不匹配,因此应在 vc.signature 阶段失败
-        String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
-                holderPublicKey, "n1", "verifier", VP_IAT, VP_EXP);
-
+    void blankIssuerKeyFails() {
         VerifyException ex = assertThrows(VerifyException.class,
-                () -> VpVerifier.verify(vp, Option.nonce("n1"), Option.validityAt(NOW)));
-        assertEquals(VerifyReason.SIG_INVALID, ex.getReason());
-        assertEquals("vc.signature", ex.getStage());
+                () -> VpVerifier.verify("not-a-jwt", "   "));
+        assertEquals(VerifyReason.INVALID_ARGUMENT, ex.getReason());
+        assertEquals("issuerPublicKey", ex.getField());
     }
 
     // ===== 测试数据构造(仅测试用,不属于 SDK 的出示能力) =====

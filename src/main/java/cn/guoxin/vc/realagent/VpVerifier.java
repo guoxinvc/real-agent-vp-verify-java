@@ -17,16 +17,12 @@ import java.util.Set;
  * <p>签名验证策略:
  * <ul>
  *   <li>VP 签名:JWT header.kid 就是 holder 的未压缩 SM2 公钥 hex</li>
- *   <li>内层 VC 签名:使用内置 issuer 公钥</li>
+ *   <li>内层 VC 签名:使用调用方传入的 issuer 公钥</li>
  * </ul>
  *
  * <p>本 SDK 只做验证,不提供出示。
  */
 public final class VpVerifier {
-
-    /** 内层 VC 的签发方固定公钥。 */
-    static final String ISSUER_PUBLIC_KEY =
-            "04898ffef8ac755f351b1d923a83dd910cf4f54b913e56e6dcf39c320c11adc936c097d7bcac66e79c565718823d43fd9db7ffcababf02d17d75aab2ac30465ab6";
 
     private static final String VC_DATA_URI_PREFIX = "data:application/vc+sd-jwt,";
 
@@ -36,17 +32,24 @@ public final class VpVerifier {
     /**
      * 端到端验证 VP(包含递归验证内层 VC + 所有交叉校验)。
      *
-     * @param vpSdJwt 待验证的 VP 原文({@code vpJwt~vpDisclosure...})
-     * @param options 可选参数:{@link Option#nonce} / {@link Option#aud} / {@link Option#validityAt}
+     * @param vpSdJwt         待验证的 VP 原文({@code vpJwt~vpDisclosure...})
+     * @param issuerPublicKey 签发方当前配置的 issuer 公钥,必填
+     *                        (未压缩 SM2 公钥 hex,130 字符 {@code 04} 前缀;也接受 128 字符裸 X||Y)
+     * @param options         可选参数:{@link Option#nonce} / {@link Option#aud} / {@link Option#validityAt}
      * @return 验证成功后的结构化结果
      * @throws VerifyException 验证失败,携带 reason / stage / field
      */
-    public static VPVerifyResult verify(String vpSdJwt, Option... options) {
-        return verifyWithIssuerKey(vpSdJwt, ISSUER_PUBLIC_KEY, options);
+    public static VPVerifyResult verify(String vpSdJwt, String issuerPublicKey, Option... options) {
+        if (issuerPublicKey == null || issuerPublicKey.isBlank()) {
+            throw Support.err(VerifyReason.INVALID_ARGUMENT, "vp.verify", "issuerPublicKey",
+                    "empty issuerPublicKey");
+        }
+        return verifyWithIssuerKey(vpSdJwt, issuerPublicKey, options);
     }
 
-    /** 包内测试入口:允许指定 issuer 公钥以生成自签测试数据。 */
-    static VPVerifyResult verifyWithIssuerKey(String vpSdJwt, String issuerPublicKey, Option... options) {
+    /** 内部验证入口:issuer 公钥由 {@link #verify} 校验后传入。 */
+    private static VPVerifyResult verifyWithIssuerKey(String vpSdJwt, String issuerPublicKey,
+                                                     Option... options) {
         String expectedNonce = null;
         String expectedAud = null;
         Instant validityAt = null;
