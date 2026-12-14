@@ -1,6 +1,6 @@
 # Real-Agent VP 验证 SDK（Java）
 
-业务系统收到用户智能体出示的实名声明后，需要先判断这份声明是否可信。本 SDK 面向验证方，一次调用即可完成 Real-Agent VP 的四项核心校验：出示方签名有效、内层实名凭证确由国信签发、凭证仍在有效期内、凭证归属于出示方本人；同时支持 nonce 防重放与 aud 受众比对。验证方无需自行实现国密 SM2 与 SD-JWT 的细节，接入后可直接将「该智能体已完成实名关联」作为业务判断依据。
+业务系统收到用户智能体出示的实名声明后，需要先判断这份声明是否可信。本 SDK 面向验证方，一次调用即可完成 Real-Agent VP 的五项核心校验：出示方签名有效、内层实名凭证确由国信签发、凭证仍在有效期内、凭证未被吊销、凭证归属于出示方本人；同时支持 nonce 防重放与 aud 受众比对。验证方无需自行实现国密 SM2 与 SD-JWT 的细节，接入后可直接将「该智能体已完成实名关联」作为业务判断依据。
 
 ## 安装
 
@@ -24,6 +24,7 @@ mvn -f real-agent-vp-verify-java/pom.xml clean install
 
 - JDK 17+
 - 运行依赖：`jackson-databind` 2.17.2、`bcprov-jdk18on` 1.78
+- 验签时需能访问内层 VC 的 `credentialStatus` 状态接口（默认超时 5 秒）
 
 ## 签名验证模型
 
@@ -72,6 +73,9 @@ try {
         case NONCE_MISMATCH -> log.warn("nonce 不匹配(重放防护): {}", e.getMessage());
         case AUD_MISMATCH -> log.warn("aud 不匹配: {}", e.getMessage());
         case VALIDITY_WINDOW_CONFLICT -> log.warn("VP 时间窗越过 VC 时间窗: {}", e.getMessage());
+        case CREDENTIAL_REVOKED -> log.warn("凭证已吊销: {}", e.getMessage());
+        case CREDENTIAL_STATUS_INVALID -> log.warn("凭证缺少合法的 credentialStatus: {}", e.getMessage());
+        case CREDENTIAL_STATUS_UNAVAILABLE -> log.warn("凭证状态查询失败: {}", e.getMessage());
         default -> log.warn("VP 验证失败: {}", e.getMessage());
     }
 }

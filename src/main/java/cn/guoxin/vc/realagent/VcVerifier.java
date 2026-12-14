@@ -137,6 +137,9 @@ final class VcVerifier {
         Instant validFrom = Support.parseOptionalRfc3339(validFromStr, "validFrom");
         Instant validUntil = Support.parseOptionalRfc3339(validUntilStr, "validUntil");
 
+        // 强制状态校验:0/2 通过,1 吊销,3 过期,其他/查询失败 fail-closed
+        CredentialStatusVerifier.check(payload);
+
         return new VCVerifyResult(issuer, Support.optionalInstant(issuedAt),
                 validFrom, validUntil, decoded, subject);
     }

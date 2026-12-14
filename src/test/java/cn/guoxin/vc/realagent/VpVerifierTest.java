@@ -7,6 +7,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.security.KeyPair;
@@ -32,6 +35,18 @@ class VpVerifierTest {
     private final String issuerPublicKey = Sm2.publicKeyToHex(issuerKeyPair.getPublic());
     private final String holderPrivateKey = Sm2.privateKeyToHex(holderKeyPair.getPrivate());
     private final String holderPublicKey = Sm2.publicKeyToHex(holderKeyPair.getPublic());
+
+    private static StatusServer statusServer;
+
+    @BeforeAll
+    static void startStatusServer() throws Exception {
+        statusServer = StatusServer.start();
+    }
+
+    @AfterAll
+    static void stopStatusServer() {
+        statusServer.close();
+    }
 
     @Test
     void verifySucceedsWithAllChecks() throws Exception {
@@ -121,6 +136,63 @@ class VpVerifierTest {
     }
 
     @Test
+    void revokedInnerVcFailsEndToEnd() throws Exception {
+        String vp = makeVp(makeVc(holderPublicKey, VALID_FROM, VALID_UNTIL, statusUrl("/status/1")),
+                holderPublicKey, holderPrivateKey, holderPublicKey,
+                "n1", "verifier", VP_IAT, VP_EXP);
+
+        VerifyException ex = assertThrows(VerifyException.class,
+                () -> VpVerifier.verify(vp, issuerPublicKey));
+        assertEquals(VerifyReason.CREDENTIAL_REVOKED, ex.getReason());
+        assertEquals("vc.status", ex.getStage());
+        assertEquals("credentialStatus", ex.getField());
+    }
+
+    @Test
+    void expiredByStatusPassesEndToEnd() throws Exception {
+        String vp = makeVp(makeVc(holderPublicKey, VALID_FROM, VALID_UNTIL, statusUrl("/status/3")),
+                holderPublicKey, holderPrivateKey, holderPublicKey,
+                "n1", "verifier", VP_IAT, VP_EXP);
+
+        VPVerifyResult res = VpVerifier.verify(vp, issuerPublicKey);
+        assertEquals(holderPublicKey, res.getInnerVC().getCredentialSubject().get("id"));
+    }
+
+    @Test
+    void expiringSoonStatusPassesEndToEnd() throws Exception {
+        String vp = makeVp(makeVc(holderPublicKey, VALID_FROM, VALID_UNTIL, statusUrl("/status/2")),
+                holderPublicKey, holderPrivateKey, holderPublicKey,
+                "n1", "verifier", VP_IAT, VP_EXP);
+
+        VPVerifyResult res = VpVerifier.verify(vp, issuerPublicKey);
+        assertEquals(holderPublicKey, res.getInnerVC().getCredentialSubject().get("id"));
+    }
+
+    @Test
+    void missingCredentialStatusFailsEndToEnd() throws Exception {
+        String vp = makeVp(makeVc(holderPublicKey, VALID_FROM, VALID_UNTIL, null),
+                holderPublicKey, holderPrivateKey, holderPublicKey,
+                "n1", "verifier", VP_IAT, VP_EXP);
+
+        VerifyException ex = assertThrows(VerifyException.class,
+                () -> VpVerifier.verify(vp, issuerPublicKey));
+        assertEquals(VerifyReason.CREDENTIAL_STATUS_INVALID, ex.getReason());
+        assertEquals("vc.status", ex.getStage());
+    }
+
+    @Test
+    void statusServiceFailureFailsEndToEnd() throws Exception {
+        String vp = makeVp(makeVc(holderPublicKey, VALID_FROM, VALID_UNTIL,
+                        statusUrl("/status/http500")),
+                holderPublicKey, holderPrivateKey, holderPublicKey,
+                "n1", "verifier", VP_IAT, VP_EXP);
+
+        VerifyException ex = assertThrows(VerifyException.class,
+                () -> VpVerifier.verify(vp, issuerPublicKey));
+        assertEquals(VerifyReason.CREDENTIAL_STATUS_UNAVAILABLE, ex.getReason());
+    }
+
+    @Test
     void vpExpOutsideVcWindowFails() throws Exception {
         long lateExp = Instant.parse("2027-06-01T00:00:00Z").getEpochSecond();
         String vp = makeVp(makeVc(holderPublicKey), holderPublicKey, holderPrivateKey,
@@ -160,10 +232,15 @@ class VpVerifierTest {
     // ===== 测试数据构造(仅测试用,不属于 SDK 的出示能力) =====
 
     private String makeVc(String subjectId) throws Exception {
-        return makeVc(subjectId, VALID_FROM, VALID_UNTIL);
+        return makeVc(subjectId, VALID_FROM, VALID_UNTIL, statusUrl("/status/0"));
     }
 
     private String makeVc(String subjectId, String validFrom, String validUntil) throws Exception {
+        return makeVc(subjectId, validFrom, validUntil, statusUrl("/status/0"));
+    }
+
+    private String makeVc(String subjectId, String validFrom, String validUntil,
+                          JsonNode credentialStatus) throws Exception {
         String linkedDisclosure = disclosure("salt-linked", "linkedPerson", "11111111");
         String digest = Base64Url.encode(Sm3.digest(linkedDisclosure));
 
@@ -172,6 +249,9 @@ class VpVerifierTest {
         payload.put("iat", 1700000000L);
         payload.put("validFrom", validFrom);
         payload.put("validUntil", validUntil);
+        if (credentialStatus != null) {
+            payload.set("credentialStatus", credentialStatus);
+        }
         ObjectNode subject = M.createObjectNode();
         subject.put("id", subjectId);
         subject.put("agentName", "test001");
@@ -182,6 +262,10 @@ class VpVerifierTest {
 
         String jwt = signJwt(header("vc+sd-jwt", "did:gxdid:test-issuer"), payload, issuerPrivateKey);
         return jwt + "~" + linkedDisclosure;
+    }
+
+    private static TextNode statusUrl(String path) {
+        return TextNode.valueOf(statusServer.url(path));
     }
 
     private String makeVp(String vcSdJwt,

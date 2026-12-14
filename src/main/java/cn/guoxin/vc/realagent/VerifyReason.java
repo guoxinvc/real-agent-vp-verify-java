@@ -16,7 +16,10 @@ public enum VerifyReason {
     AUD_MISMATCH("AudMismatch"),
     VALIDITY_OUT_OF_RANGE("ValidityOutOfRange"),
     VALIDITY_WINDOW_CONFLICT("ValidityWindowConflict"),
-    HOLDER_MISMATCH("HolderMismatch");
+    HOLDER_MISMATCH("HolderMismatch"),
+    CREDENTIAL_REVOKED("CredentialRevoked"),
+    CREDENTIAL_STATUS_INVALID("CredentialStatusInvalid"),
+    CREDENTIAL_STATUS_UNAVAILABLE("CredentialStatusUnavailable");
 
     private final String displayName;
 
